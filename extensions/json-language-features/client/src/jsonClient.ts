@@ -897,8 +897,9 @@ function computeSettings(): Settings {
 			}
 		} else {
 			if (schemaConfigInfo.workspaceValue && folders.length === 1) {
-				// single folder workspace: settings apply to all files (also external files)
-				collectSchemaSettings(schemaConfigInfo.workspaceValue, undefined, folders[0].uri);
+				// single folder workspace: scope the settings to the folder so a fileMatch
+				// pattern can be anchored to its root (see the leading-slash fileMatch syntax)
+				collectSchemaSettings(schemaConfigInfo.workspaceValue, folders[0].uri.toString(false), folders[0].uri);
 			}
 		}
 	}
