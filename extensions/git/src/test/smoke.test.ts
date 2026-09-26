@@ -294,6 +294,7 @@ suite('git smoke test', function () {
 		await repository.commit('replace symlink with file');
 		assert.strictEqual(repository.state.workingTreeChanges.length, 0);
 		assert.strictEqual(repository.state.indexChanges.length, 0);
+	});
 
 	test('does not stage a revert of the previous commit (#64027)', async function () {
 		const name = 'stage-range.txt';
