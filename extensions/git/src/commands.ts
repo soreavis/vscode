@@ -12,7 +12,7 @@ import { ForcePushMode, GitErrorCodes, RefType, Status } from './api/git.constan
 import { Git, GitError, Repository as GitRepository, Stash, Worktree } from './git';
 import { Model } from './model';
 import { GitResourceGroup, Repository, Resource, ResourceGroupType } from './repository';
-import { DiffEditorSelectionHunkToolbarContext, LineChange, applyLineChanges, getIndexDiffInformation, getModifiedRange, getWorkingTreeAndIndexDiffInformation, getWorkingTreeDiffInformation, intersectDiffWithRange, invertLineChange, toLineChanges, toLineRanges, compareLineChanges } from './staging';
+import { DiffEditorSelectionHunkToolbarContext, LineChange, applyLineChanges, getIndexDiffInformation, getModifiedRange, getQuickDiffInformation, getWorkingTreeAndIndexDiffInformation, getWorkingTreeDiffInformation, intersectDiffWithRange, invertLineChange, toLineChanges, toLineRanges, compareLineChanges } from './staging';
 import { fromGitUri, toGitUri, isGitUri, toMergeUris, toMultiFileDiffEditorUris } from './uri';
 import { coalesce, DiagnosticSeverityConfig, dispose, fromNow, getHistoryItemDisplayName, getStashDescription, grep, isDefined, isDescendant, isLinuxSnap, isRemote, isWindows, pathEquals, relativePath, subject, toDiagnosticSeverity, truncate } from './util';
 import { GitTimelineItem } from './timelineProvider';
@@ -1721,7 +1721,7 @@ export class CommandCenter {
 			return;
 		}
 
-		const textEditor = window.visibleTextEditors.filter(e => e.document.uri.toString() === uri.toString())[0];
+		const textEditor = this.getQuickDiffTextEditor(uri);
 
 		if (!textEditor) {
 			return;
@@ -1984,7 +1984,7 @@ export class CommandCenter {
 		}
 
 		const originalDocument = await workspace.openTextDocument(diffInformation.original!);
-		if (!await this.isUpToDate([[diffInformation, allChanges]], [[originalDocument, toGitUri(modifiedUri, '')]])) {
+		if (!await this.isUpToDate(allChanges, [diffInformation], [originalDocument, toGitUri(modifiedUri, '')])) {
 			return;
 		}
 
@@ -2000,7 +2000,7 @@ export class CommandCenter {
 			return;
 		}
 
-		const textEditor = window.visibleTextEditors.filter(e => e.document.uri.toString() === uri.toString())[0];
+		const textEditor = this.getQuickDiffTextEditor(uri);
 
 		if (!textEditor) {
 			return;
@@ -2063,7 +2063,7 @@ export class CommandCenter {
 		}
 
 		const originalDocument = await workspace.openTextDocument(diffInformation.original!);
-		if (!await this.isUpToDate([[diffInformation, allChanges]], [[originalDocument, toGitUri(modifiedUri, '')]])) {
+		if (!await this.isUpToDate(allChanges, [diffInformation], [originalDocument, toGitUri(modifiedUri, '')])) {
 			return;
 		}
 
@@ -2143,7 +2143,7 @@ export class CommandCenter {
 		this.logger.trace(`[CommandCenter][unstageSelectedRanges] diffInformation changes: ${JSON.stringify(indexLineChanges)}`);
 
 		const originalDocument = await workspace.openTextDocument(indexDiffInformation.original!);
-		if (!await this.isUpToDate([[indexDiffInformation, indexLineChanges]], [[originalDocument, toGitUri(resource.original, 'HEAD')], [modifiedDocument, modifiedUri]])) {
+		if (!await this.isUpToDate(indexLineChanges, [indexDiffInformation], [originalDocument, toGitUri(resource.original, 'HEAD')], [modifiedDocument, modifiedUri])) {
 			return;
 		}
 
@@ -2236,9 +2236,7 @@ export class CommandCenter {
 		const diffsInverted = [...changesInverted, ...workingTreeDiffsInverted].sort(compareLineChanges);
 
 		const [indexDocument, originalDocument] = await Promise.all([workingTreeDiffInformation.original!, workingTreeAndIndexDiffInformation.original!].map(uri => workspace.openTextDocument(uri)));
-		if (!await this.isUpToDate(
-			[[workingTreeDiffInformation, workingTreeDiffs], [workingTreeAndIndexDiffInformation, allChanges]],
-			[[indexDocument, toGitUri(modifiedUri, '')], [originalDocument, toGitUri(modifiedUri, 'HEAD')]])) {
+		if (!await this.isUpToDate(allChanges, [workingTreeAndIndexDiffInformation, workingTreeDiffInformation], [indexDocument, toGitUri(modifiedUri, '')], [originalDocument, toGitUri(modifiedUri, 'HEAD')])) {
 			return;
 		}
 
@@ -5780,24 +5778,33 @@ export class CommandCenter {
 	}
 
 	/**
-	 * Returns whether each diff information has the given line changes and was computed against the
-	 * current content of its documents, and whether each document has the content that git has now at
-	 * the given URI. A document opened for git can lag behind it. Otherwise shows a message.
+	 * Documents opened for git can lag behind it, and diff information behind its documents. Returns
+	 * whether the changes are those of the first diff information, no diff information is stale, and
+	 * each document has the content git has at its URI. Otherwise shows a message.
 	 */
-	private async isUpToDate(diffs: [TextEditorDiffInformation, LineChange[]][], documents: [TextDocument, Uri][]): Promise<boolean> {
+	private async isUpToDate(changes: LineChange[], diffs: TextEditorDiffInformation[], ...documents: [TextDocument, Uri][]): Promise<boolean> {
 		const contents = await Promise.all(documents.map(async ([document, uri]) => workspace.decode(await workspace.fs.readFile(uri), { encoding: document.encoding })));
-		const toLines = (text: string) => text.replace(/\r\n|\r/g, '\n');
+		const normalizeEol = (text: string) => text.replace(/\r\n|\r/g, '\n');
+		const lineChanges = toLineChanges(diffs[0]);
 
-		const isUpToDate = diffs.every(([diffInformation, changes]) => {
-			const lineChanges = toLineChanges(diffInformation);
-			return !diffInformation.isStale && changes.length === lineChanges.length && changes.every((change, i) => compareLineChanges(change, lineChanges[i]) === 0);
-		}) && documents.every(([document], i) => toLines(document.getText()) === toLines(contents[i]));
+		const isUpToDate = diffs.every(diff => !diff.isStale) &&
+			changes.length === lineChanges.length && changes.every((change, i) => compareLineChanges(change, lineChanges[i]) === 0) &&
+			documents.every(([document], i) => normalizeEol(document.getText()) === normalizeEol(contents[i]));
 
 		if (!isUpToDate) {
 			window.showInformationMessage(l10n.t('The changes are not up to date yet. Please try again in a moment.'));
 		}
 
 		return isUpToDate;
+	}
+
+	/**
+	 * Returns the text editor whose quick diff has the changes that the gutter peek passes. A diff
+	 * editor of the same file has its own changes, which ignore trim whitespace by default.
+	 */
+	private getQuickDiffTextEditor(uri: Uri): TextEditor | undefined {
+		const textEditors = window.visibleTextEditors.filter(e => e.document.uri.toString() === uri.toString());
+		return textEditors.find(e => getQuickDiffInformation(e)) ?? textEditors[0];
 	}
 
 	/**

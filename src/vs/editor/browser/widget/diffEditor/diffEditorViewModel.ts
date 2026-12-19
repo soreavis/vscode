@@ -230,7 +230,7 @@ export class DiffEditorViewModel extends Disposable implements IDiffEditorViewMo
 				if (result) {
 					this._lastDiff = result;
 					transaction(tx => {
-						this._diff.set(DiffState.fromDiffResult(this._lastDiff!, diff.originalVersionId), tx);
+						this._diff.set(DiffState.fromDiffResult(this._lastDiff!), tx);
 						updateUnchangedRegions(result, tx);
 						const currentSyncedMovedText = this.movedTextToCompare.get();
 						this.movedTextToCompare.set(currentSyncedMovedText ? this._lastDiff!.moves.find(m => m.lineRangeMapping.modified.intersect(currentSyncedMovedText.lineRangeMapping.modified)) : undefined, tx);
@@ -249,7 +249,7 @@ export class DiffEditorViewModel extends Disposable implements IDiffEditorViewMo
 				if (result) {
 					this._lastDiff = result;
 					transaction(tx => {
-						this._diff.set(DiffState.fromDiffResult(this._lastDiff!, model.original.getVersionId()), tx);
+						this._diff.set(DiffState.fromDiffResult(this._lastDiff!), tx);
 						updateUnchangedRegions(result, tx);
 						const currentSyncedMovedText = this.movedTextToCompare.get();
 						this.movedTextToCompare.set(currentSyncedMovedText ? this._lastDiff!.moves.find(m => m.lineRangeMapping.modified.intersect(currentSyncedMovedText.lineRangeMapping.modified)) : undefined, tx);
